@@ -34,7 +34,7 @@ TARGET_SR = 24000
 TARGET_HOP_SIZE = 240 #100Hz
 # RMVPE model parameters
 F0_MIN = 50.0
-F0_MAX = 1100.0
+F0_MAX = 900.0
 # --- End Configuration ---
 
 def extract_f0_single(audio_path_str: str, predictor, stars_repo_path_str: str) -> np.ndarray | None:

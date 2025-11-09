@@ -13,6 +13,7 @@ METADATA_PATH = BASE_DIR / "test_input/metadata.json"
 TEMP_METADATA_PATH = BASE_DIR / "test_input/_temp_aligner_metadata.json" #a temporary to be created for aligner
 
 OUTPUT_PATH = BASE_DIR / "Datasets/processed"
+OUTPUT_METADATA_PATH = OUTPUT_PATH / "output.json"
 
 F0_PATH = OUTPUT_PATH / "f0"
 
@@ -27,6 +28,9 @@ ALIGNER_WORKER_SCRIPT = "inference/stars.py"
 
 F0_ENV_NAME = ALIGNER_ENV_NAME
 F0_WORKER_SCRIPT = BASE_DIR / "extract_f0.py"
+
+SEQUENCE_ENV_NAME = ALIGNER_ENV_NAME
+SEQUENCE_WORKER_SCRIPT = "build_features.py"
 # --- END CONFIGURATION ---
 
 
@@ -129,8 +133,8 @@ def align_phonemes_cmd(metadata_file_path, output_folder=OUTPUT_PATH, save_plot=
     # We use 'conda run' to execute a python script in another environment
     command = [
         "conda", "run",
-        "-n", F0_ENV_NAME,
-        "python", str(F0_WORKER_SCRIPT),
+        "-n", ALIGNER_ENV_NAME,
+        "python", str(ALIGNER_WORKER_SCRIPT),
         "--ckpt", "checkpoints/stars_bilingual",
         "--config","configs/stars_bilingual.yaml",
         "--phset","chinese_and_english_phone_set.json",
@@ -157,7 +161,7 @@ def align_phonemes_cmd(metadata_file_path, output_folder=OUTPUT_PATH, save_plot=
             cwd=STARS_PATH
         )
         
-        print(f"\n--- Batch ElevenLabs Process Finished Successfully ---")
+        print(f"\n--- Batch Aligning Process Finished Successfully ---")
         return True  # Success
     
     except subprocess.CalledProcessError as e:
@@ -256,7 +260,7 @@ def extract_f0_cmd(metadata_file_path, output_folder):
             cwd=STARS_PATH
         )
         
-        print(f"\n--- Batch ElevenLabs Process Finished Successfully ---")
+        print(f"\n--- Batch F0 Extraction Process Finished Successfully ---")
         return True  # Success
     
     except subprocess.CalledProcessError as e:
@@ -280,10 +284,48 @@ def extract_f0_cmd(metadata_file_path, output_folder):
             print(f"  [Warning] Could not delete temporary file: {e}")
 
 
-def save_metadata(data, path):
-    """Saves the metadata list to a JSON file."""
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+#extract midi time seq and residual f0 
+#conda run -n vocalo_data1 python build_features.py ^    --metadata Datasets/processed/output.json ^    --f0_dir Datasets/processed/f0 ^    --midi_dir Datasets/processed/midi ^    --ph_set_path Tools/STARS/chinese_and_english_phone_set.json ^    --out_dir Datasets/processed/features  
+def process_features_cmd(metadata_file_path) -> dict:
+    print(f"\n--- Starting Batch F0 Process ---")
+    print(f"Environment: {SEQUENCE_ENV_NAME}")
+    print(f"Worker Script: {SEQUENCE_WORKER_SCRIPT}")
+    
+    # We use 'conda run' to execute a python script in another environment
+    command = [
+        "conda", "run",
+        "-n", SEQUENCE_ENV_NAME,
+        "python", SEQUENCE_WORKER_SCRIPT,
+        "--f0_dir", F0_PATH,
+        "--midi_dir", OUTPUT_PATH / "midi",
+        "--ph_set_path", "Tools/STARS/chinese_and_english_phone_set.json",
+        "--out_dir", "Datasets/processed/features",
+        "--metadata", metadata_file_path # Pass the metadata path
+    ]
+    
+    try:
+        print("Sequence processing for all files. This may take a while...")
+        process = subprocess.run(
+            command,
+            check=True,
+            text=True,
+            encoding='utf-8',
+            shell=True
+        )
+        
+        print(f"\n--- Batch Feature Sequence Process Finished Successfully ---")
+        return True  # Success
+    
+    except subprocess.CalledProcessError as e:
+        print(f"\n--- ERROR ---")
+        print(f"Lyric transcription worker failed with return code {e.returncode}")
+        print(f"Command was: {' '.join(e.cmd)}")
+        return False  # Failure
+    except Exception as e:
+        print(f"\n--- An unexpected error occurred ---")
+        print(e)
+        print(e.with_traceback)
+        return False  # Failure
 
 def main():
     #lyrics transcription
@@ -294,6 +336,9 @@ def main():
     align_phonemes_cmd(METADATA_PATH, OUTPUT_PATH, True)
     #get f0 curve
     extract_f0_cmd(METADATA_PATH, F0_PATH)
+
+    #create midi time sequence and residual F0
+    process_features_cmd(OUTPUT_METADATA_PATH)
 
 if __name__ == "__main__":
     main()
